@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Effect } from "effect";
 import { BaseCliAgent } from "../src/agents/BaseCliAgent";
 import type { BaseCliAgentOptions } from "../src/agents/BaseCliAgent";
 
@@ -20,6 +21,15 @@ class TimedAgent extends BaseCliAgent {
       command: "bash",
       args: ["-lc", this.script],
     };
+  }
+}
+
+function processExists(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -53,5 +63,28 @@ describe("BaseCliAgent timeouts", () => {
     await expect(agent.generate({ prompt: "run" })).rejects.toThrow(
       "CLI timed out after 50ms",
     );
+  });
+
+  test("abort kills background child processes", async () => {
+    const controller = new AbortController();
+    const agent = new TimedAgent("sleep 30 & echo $!; wait");
+    let backgroundPid: number | null = null;
+
+    await expect(agent.generate({
+      prompt: "run",
+      abortSignal: controller.signal,
+      onStdout: (chunk: string) => {
+        if (backgroundPid !== null) return;
+        const pid = Number.parseInt(chunk.trim(), 10);
+        if (Number.isFinite(pid)) {
+          backgroundPid = pid;
+          setTimeout(() => controller.abort(), 50);
+        }
+      },
+    })).rejects.toThrow("CLI aborted");
+
+    expect(backgroundPid).not.toBeNull();
+    await Effect.sleep("100 millis").pipe(Effect.runPromise);
+    expect(processExists(backgroundPid!)).toBe(false);
   });
 });

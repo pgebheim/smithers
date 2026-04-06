@@ -822,6 +822,7 @@ export function runCommandEffect(
     cwd,
     env,
     input,
+    detached: true,
     signal,
     timeoutMs,
     idleTimeoutMs,
